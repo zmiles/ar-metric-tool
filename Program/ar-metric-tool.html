@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AR Metric Flaw Analyzer</title>
+  <style>
+    :root {
+      --navy: #1a3a5c;
+      --blue: #2d6a9f;
+      --red: #d32f2f;
+      --orange: #e65100;
+      --yellow: #f57f17;
+      --green: #2e7d32;
+      --light: #f4f6f9;
+      --border: #dde2ea;
+      --gray: #6b7280;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--light); color: #1f2937; font-size: 14px; }
+
+    header { background: var(--navy); color: #fff; padding: 24px 40px; }
+    header h1 { font-size: 1.5em; font-weight: 700; margin-bottom: 4px; }
+    header p { opacity: 0.75; font-size: 0.92em; }
+
+    .container { max-width: 1140px; margin: 0 auto; padding: 28px 20px; display: flex; flex-direction: column; gap: 20px; }
+
+    .card { background: #fff; border-radius: 10px; padding: 24px 28px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .card h2 { font-size: 1.05em; font-weight: 700; color: var(--navy); margin-bottom: 18px; padding-bottom: 10px; border-bottom: 2px solid var(--light); display: flex; align-items: center; gap: 8px; }
+    .badge { font-size: 0.72em; padding: 2px 8px; border-radius: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+    .badge-problem { background: #ffebee; color: var(--red); }
+    .badge-fix { background: #e8f5e9; color: var(--green); }
+    .badge-info { background: #e3f2fd; color: var(--blue); }
+
+    /* Aging buckets */
+    .buckets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 20px; }
+    .bucket { background: var(--light); border-radius: 8px; padding: 14px 12px; text-align: center; }
+    .bucket label { display: block; font-size: 0.78em; color: var(--gray); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .bucket input { width: 100%; border: 1px solid var(--border); border-radius: 5px; padding: 8px 6px; font-size: 1em; text-align: right; font-family: 'Courier New', monospace; background: #fff; }
+    .bucket input:focus { outline: none; border-color: var(--blue); }
+    .bucket .color-bar { height: 5px; border-radius: 3px; margin-top: 8px; transition: width .3s; }
+    .b0 .color-bar { background: #4caf50; }
+    .b1 .color-bar { background: #8bc34a; }
+    .b2 .color-bar { background: #ffc107; }
+    .b3 .color-bar { background: #ff9800; }
+    .b4 .color-bar { background: #f44336; }
+
+    .totals-row { display: flex; align-items: center; gap: 24px; padding: 12px 16px; background: var(--light); border-radius: 7px; font-size: 0.9em; }
+    .totals-row strong { font-family: 'Courier New', monospace; }
+
+    /* Main metric display */
+    .metric-hero { text-align: center; padding: 20px; }
+    .metric-hero .value { font-size: 4em; font-weight: 800; line-height: 1; }
+    .metric-hero .label { font-size: 0.85em; color: var(--gray); margin-top: 6px; }
+    .metric-threshold { font-size: 0.8em; margin-top: 8px; padding: 5px 12px; border-radius: 20px; display: inline-block; }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+
+    /* Callout boxes */
+    .callout { border-left: 4px solid; padding: 12px 16px; border-radius: 0 6px 6px 0; margin: 14px 0; font-size: 0.88em; line-height: 1.6; }
+    .callout.danger { border-color: var(--red); background: #fff5f5; }
+    .callout.warning { border-color: var(--orange); background: #fff8f0; }
+    .callout.info { border-color: var(--blue); background: #f0f7ff; }
+    .callout.success { border-color: var(--green); background: #f0faf0; }
+    .callout strong { display: block; margin-bottom: 4px; }
+
+    /* Simulator */
+    .sim-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    .sim-table th { text-align: left; font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.4px; color: var(--gray); padding: 6px 12px; border-bottom: 1px solid var(--border); }
+    .sim-table td { padding: 10px 12px; border-bottom: 1px solid var(--light); vertical-align: middle; }
+    .sim-table tr:last-child td { border-bottom: none; }
+    .sim-table tr:hover td { background: var(--light); }
+
+    .collect-btn { border: none; padding: 6px 14px; border-radius: 5px; cursor: pointer; font-size: 0.82em; font-weight: 600; transition: opacity .15s; }
+    .collect-btn:hover { opacity: 0.85; }
+    .collect-btn.active { background: var(--blue); color: #fff; }
+    .collect-btn.inactive { background: #e0e0e0; color: #888; cursor: not-allowed; }
+
+    .delta { font-weight: 700; font-size: 0.9em; }
+    .delta.worse { color: var(--red); }
+    .delta.better { color: var(--green); }
+    .delta.neutral { color: var(--gray); }
+
+    .verdict { font-size: 0.8em; padding: 3px 8px; border-radius: 4px; font-weight: 600; }
+    .verdict.perverse { background: #ffebee; color: var(--red); }
+    .verdict.aligned { background: #e8f5e9; color: var(--green); }
+    .verdict.na { background: #f3f4f6; color: var(--gray); }
+
+    /* Better metrics */
+    .metric-mini { background: var(--light); border-radius: 8px; padding: 18px 16px; text-align: center; }
+    .metric-mini .val { font-size: 2em; font-weight: 800; line-height: 1; margin: 8px 0; }
+    .metric-mini .lbl { font-size: 0.78em; color: var(--gray); text-transform: uppercase; letter-spacing: 0.4px; }
+    .metric-mini .sub { font-size: 0.8em; color: var(--gray); margin-top: 4px; }
+    .metric-mini .direction { font-size: 0.78em; margin-top: 6px; padding: 3px 8px; border-radius: 4px; display: inline-block; }
+
+    /* Formula block */
+    .formula { background: #1e2d3d; color: #a8d8ea; font-family: 'Courier New', monospace; padding: 14px 18px; border-radius: 6px; font-size: 0.88em; line-height: 1.8; margin: 12px 0; }
+    .formula .comment { color: #637b8d; }
+
+    /* Monthly sales input */
+    .inline-input-row { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .inline-input-row label { font-size: 0.88em; color: var(--gray); white-space: nowrap; }
+    .inline-input-row input { border: 1px solid var(--border); border-radius: 5px; padding: 7px 10px; font-size: 0.95em; text-align: right; font-family: 'Courier New', monospace; width: 160px; }
+
+    /* Slow pay clients */
+    .client-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .client-row { display: flex; align-items: center; gap: 10px; background: var(--light); padding: 10px 14px; border-radius: 7px; }
+    .client-row .cname { flex: 1; border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; font-size: 0.9em; }
+    .client-row .camount { width: 140px; border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; text-align: right; font-family: 'Courier New', monospace; font-size: 0.9em; }
+    .client-row .remove-btn { background: #ffebee; color: var(--red); border: none; border-radius: 5px; padding: 6px 10px; cursor: pointer; font-size: 0.8em; font-weight: 600; }
+    .add-client-btn { background: var(--blue); color: #fff; border: none; border-radius: 6px; padding: 8px 18px; cursor: pointer; font-size: 0.88em; font-weight: 600; }
+    .add-client-btn:hover { background: var(--navy); }
+
+    .comparison-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    .cmp-box { background: var(--light); border-radius: 8px; padding: 16px; }
+    .cmp-box h4 { font-size: 0.85em; color: var(--gray); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 12px; }
+    .cmp-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 0.9em; }
+    .cmp-row:last-child { border-bottom: none; }
+
+    /* Scenario presets */
+    .preset-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+    .preset-btn { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 0.82em; color: var(--navy); font-weight: 600; transition: all .15s; }
+    .preset-btn:hover { border-color: var(--blue); background: #f0f7ff; color: var(--blue); }
+
+    .highlight-box { border: 2px solid var(--red); border-radius: 8px; padding: 16px; margin: 16px 0; background: #fff5f5; }
+    .highlight-box h3 { color: var(--red); font-size: 0.95em; margin-bottom: 10px; }
+
+    @media (max-width: 700px) {
+      .buckets { grid-template-columns: 1fr 1fr; }
+      .two-col, .three-col, .comparison-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>AR Metric Flaw Analyzer</h1>
+  <p>Demonstrates why "% over 90 days" creates perverse collection incentives — and shows better alternatives</p>
+</header>
+
+<div class="container">
+
+  <!-- ===== SECTION 1: AR INPUT ===== -->
+  <div class="card">
+    <h2>Accounts Receivable Aging <span class="badge badge-info">Adjust values to explore</span></h2>
+
+    <div class="preset-row">
+      <span style="font-size:0.82em;color:var(--gray);align-self:center;">Quick scenarios:</span>
+      <button class="preset-btn" onclick="loadPreset('normal')">Normal healthy AR</button>
+      <button class="preset-btn" onclick="loadPreset('large30')">Large invoice in 31-60</button>
+      <button class="preset-btn" onclick="loadPreset('badproblem')">Concentrated 90+</button>
+      <button class="preset-btn" onclick="loadPreset('classic')">Classic gaming scenario</button>
+    </div>
+
+    <div class="buckets">
+      <div class="bucket b0">
+        <label>Current (0–30d)</label>
+        <input type="number" id="b0" value="200000" min="0" step="10000" oninput="recalc()">
+        <div class="color-bar" id="bar0"></div>
+      </div>
+      <div class="bucket b1">
+        <label>31–60 days</label>
+        <input type="number" id="b1" value="150000" min="0" step="10000" oninput="recalc()">
+        <div class="color-bar" id="bar1"></div>
+      </div>
+      <div class="bucket b2">
+        <label>61–90 days</label>
+        <input type="number" id="b2" value="80000" min="0" step="10000" oninput="recalc()">
+        <div class="color-bar" id="bar2"></div>
+      </div>
+      <div class="bucket b3">
+        <label>91–120 days</label>
+        <input type="number" id="b3" value="60000" min="0" step="10000" oninput="recalc()">
+        <div class="color-bar" id="bar3"></div>
+      </div>
+      <div class="bucket b4">
+        <label>120+ days</label>
+        <input type="number" id="b4" value="40000" min="0" step="10000" oninput="recalc()">
+        <div class="color-bar" id="bar4"></div>
+      </div>
+    </div>
+
+    <div class="totals-row">
+      <span>Total AR: <strong id="t-total">—</strong></span>
+      <span>Past Due: <strong id="t-pastdue">—</strong></span>
+      <span>Over 90: <strong id="t-over90">—</strong></span>
+    </div>
+  </div>
+
+  <!-- ===== SECTION 2: CURRENT (FLAWED) METRIC ===== -->
+  <div class="card">
+    <h2>Current KPI: % of AR Over 90 Days <span class="badge badge-problem">Flawed Metric</span></h2>
+    <div class="two-col">
+      <div>
+        <div class="metric-hero">
+          <div class="value" id="pct90-display" style="color:var(--red)">—</div>
+          <div class="label">% of Total AR that is 90+ days old</div>
+          <div id="pct90-threshold" class="metric-threshold"></div>
+        </div>
+        <div class="formula">
+          <span class="comment">// Current formula</span><br>
+          % Over 90 = (AR<sub>91-120</sub> + AR<sub>120+</sub>) / Total AR × 100
+        </div>
+      </div>
+      <div>
+        <div class="callout danger">
+          <strong>The Core Flaw</strong>
+          This metric uses Total AR as its denominator. That means ANY receivable — including a fresh, healthy invoice — dilutes the ratio and makes your 90+ problem look smaller than it is.
+        </div>
+        <div class="callout warning">
+          <strong>The Perverse Incentive</strong>
+          If a large invoice sits in your 31-60 bucket, it is actively lowering your % over 90. Collecting it <em>removes</em> it from the denominator and <em>worsens</em> your KPI. There is a measurable financial incentive to <strong>not collect</strong> that invoice.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== SECTION 3: INCENTIVE SIMULATOR ===== -->
+  <div class="card">
+    <h2>Perverse Incentive Simulator <span class="badge badge-problem">Proof</span></h2>
+
+    <p style="font-size:0.88em;color:var(--gray);margin-bottom:16px;">
+      Click "Collect 50%" on any row to simulate fully collecting half of that aging bucket. Watch what happens to the % over 90 KPI.
+    </p>
+
+    <div class="highlight-box" id="incentive-summary" style="display:none">
+      <h3 id="incentive-title"></h3>
+      <p id="incentive-detail" style="font-size:0.88em;line-height:1.6;"></p>
+    </div>
+
+    <table class="sim-table">
+      <thead>
+        <tr>
+          <th>Aging Bucket</th>
+          <th>Current Balance</th>
+          <th>Collect 50% of this bucket</th>
+          <th>New % Over 90</th>
+          <th>Change</th>
+          <th>Incentive?</th>
+        </tr>
+      </thead>
+      <tbody id="sim-tbody">
+      </tbody>
+    </table>
+
+    <div class="callout info" style="margin-top:16px;">
+      <strong>Why this matters for management</strong>
+      A collector who has a large 31-60 balance is statistically rewarded for delaying collection. Their % over 90 looks <em>better</em> with that balance sitting there. When they finally collect it, the metric spikes — and they may get criticized for it.
+    </div>
+  </div>
+
+  <!-- ===== SECTION 4: BETTER METRICS ===== -->
+  <div class="card">
+    <h2>Better Alternatives <span class="badge badge-fix">Recommended</span></h2>
+
+    <div class="inline-input-row">
+      <label>Monthly Credit Sales (for DSO):</label>
+      <input type="number" id="monthly-sales" value="300000" step="10000" oninput="recalc()">
+    </div>
+
+    <div class="three-col" style="margin-bottom:20px;">
+
+      <div class="metric-mini">
+        <div class="lbl">DSO — Days Sales Outstanding</div>
+        <div class="val" id="dso-val" style="color:var(--blue)">—</div>
+        <div class="sub">days to collect average dollar</div>
+        <div class="direction" style="background:#e3f2fd;color:var(--blue)">Lower = Better</div>
+      </div>
+
+      <div class="metric-mini">
+        <div class="lbl">Absolute $ Over 90 Days</div>
+        <div class="val" id="abs90-val" style="color:var(--orange)">—</div>
+        <div class="sub">actual dollars at risk</div>
+        <div class="direction" style="background:#fff3e0;color:var(--orange)">Lower = Better</div>
+      </div>
+
+      <div class="metric-mini">
+        <div class="lbl">Weighted Risk Index</div>
+        <div class="val" id="wri-val" style="color:var(--navy)">—</div>
+        <div class="sub">weighted average days overdue</div>
+        <div class="direction" style="background:#e8eaf6;color:var(--navy)">Lower = Better</div>
+      </div>
+
+    </div>
+
+    <div class="callout success">
+      <strong>Why DSO is better than % Over 90</strong>
+      DSO = (Total AR / Monthly Sales) × 30. Collecting any receivable — from any bucket — reduces Total AR and improves DSO. There is no perverse incentive because you cannot game it by holding onto a large current-bucket balance.
+    </div>
+
+    <div class="formula">
+      <span class="comment">// DSO formula</span><br>
+      DSO = (Total AR / Monthly Credit Sales) × 30<br><br>
+      <span class="comment">// Weighted Risk Index — penalizes old dollars more, in absolute terms</span><br>
+      WRI = (AR<sub>31-60</sub>×1 + AR<sub>61-90</sub>×2 + AR<sub>91-120</sub>×4 + AR<sub>120+</sub>×6) / Monthly Credit Sales × 10<br><br>
+      <span class="comment">// Absolute $ Over 90 — honest, ungameable</span><br>
+      Target: AR<sub>91+</sub> &lt; $[set hard dollar threshold per portfolio]
+    </div>
+
+    <div class="callout info">
+      <strong>Recommended KPI Stack</strong>
+      Use DSO as your primary ratio metric (monthly trend). Add an absolute $ ceiling on 90+ days that scales with portfolio size. Use WRI as an early warning signal — it catches deterioration in the 31-90 range before it hits 90+.
+    </div>
+  </div>
+
+  <!-- ===== SECTION 5: SLOW PAY CLIENTS ===== -->
+  <div class="card">
+    <h2>Slow-Pay Client Manager <span class="badge badge-info">Problem 2</span></h2>
+
+    <p style="font-size:0.88em;color:var(--gray);margin-bottom:16px;">
+      Some clients are reliable but habitually pay on 90–120 day terms. You want the revenue, but their AR inflates your 90+ metric and makes everyone else look bad. Add them here to see the impact — and calculate an adjusted metric that excludes approved slow-pay clients.
+    </p>
+
+    <div class="client-list" id="client-list"></div>
+    <button class="add-client-btn" onclick="addClient()">+ Add Slow-Pay Client</button>
+
+    <div class="comparison-grid" id="slow-pay-comparison">
+      <div class="cmp-box">
+        <h4>Unadjusted (includes slow-pay)</h4>
+        <div class="cmp-row"><span>Total AR</span><strong id="cmp-total-raw">—</strong></div>
+        <div class="cmp-row"><span>AR 90+ days</span><strong id="cmp-90-raw">—</strong></div>
+        <div class="cmp-row"><span>% Over 90</span><strong id="cmp-pct-raw" style="color:var(--red)">—</strong></div>
+        <div class="cmp-row"><span>DSO</span><strong id="cmp-dso-raw">—</strong></div>
+      </div>
+      <div class="cmp-box">
+        <h4>Adjusted (slow-pay clients excluded)</h4>
+        <div class="cmp-row"><span>Total AR</span><strong id="cmp-total-adj">—</strong></div>
+        <div class="cmp-row"><span>AR 90+ days</span><strong id="cmp-90-adj">—</strong></div>
+        <div class="cmp-row"><span>% Over 90</span><strong id="cmp-pct-adj" style="color:var(--green)">—</strong></div>
+        <div class="cmp-row"><span>DSO</span><strong id="cmp-dso-adj">—</strong></div>
+      </div>
+    </div>
+
+    <div class="callout success" style="margin-top:16px;">
+      <strong>Recommended: Two-Track Reporting</strong>
+      Track slow-pay approved clients in a separate aging bucket ("Extended Terms AR"). Report their payment compliance separately — e.g., "% of extended-terms clients paying within agreed window" — rather than contaminating the standard AR aging report. This lets you protect valuable revenue relationships without creating a blind spot in collections performance.
+    </div>
+  </div>
+
+</div><!-- end .container -->
+
+<script>
+  // ─── State ──────────────────────────────────────────────────────────────────
+  const clients = [];
+  let clientId = 0;
+
+  // ─── Formatters ─────────────────────────────────────────────────────────────
+  const fmt$ = n => '$' + Math.round(n).toLocaleString();
+  const fmtPct = n => n.toFixed(1) + '%';
+  const fmtDays = n => n.toFixed(1) + 'd';
+
+  function bucket(id) { return Math.max(0, parseFloat(document.getElementById('b' + id).value) || 0); }
+  function monthlySales() { return Math.max(1, parseFloat(document.getElementById('monthly-sales').value) || 300000); }
+
+  // ─── Presets ────────────────────────────────────────────────────────────────
+  const presets = {
+    normal:   [400000, 120000, 60000, 30000, 15000],
+    large30:  [150000, 900000, 60000, 50000, 40000],  // big invoice in 31-60
+    badproblem: [100000, 80000, 70000, 120000, 180000],
+    classic:  [100000, 800000, 50000, 80000, 70000],  // the classic gaming scenario
+  };
+
+  function loadPreset(name) {
+    const p = presets[name];
+    for (let i = 0; i < 5; i++) document.getElementById('b' + i).value = p[i];
+    recalc();
+  }
+
+  // ─── Main recalculation ─────────────────────────────────────────────────────
+  function recalc() {
+    const b = [bucket(0), bucket(1), bucket(2), bucket(3), bucket(4)];
+    const total = b.reduce((a, v) => a + v, 0);
+    const pastDue = b[1] + b[2] + b[3] + b[4];
+    const over90 = b[3] + b[4];
+    const pct90 = total > 0 ? (over90 / total) * 100 : 0;
+    const ms = monthlySales();
+    const dso = (total / ms) * 30;
+    const wri = total > 0 ? (b[1]*1 + b[2]*2 + b[3]*4 + b[4]*6) / ms * 10 : 0;
+
+    // Bar widths
+    const max = Math.max(...b, 1);
+    for (let i = 0; i < 5; i++) {
+      document.getElementById('bar' + i).style.width = (b[i] / max * 100) + '%';
+    }
+
+    // Totals row
+    document.getElementById('t-total').textContent = fmt$(total);
+    document.getElementById('t-pastdue').textContent = fmt$(pastDue);
+    document.getElementById('t-over90').textContent = fmt$(over90);
+
+    // % over 90 display
+    const pctEl = document.getElementById('pct90-display');
+    pctEl.textContent = fmtPct(pct90);
+    pctEl.style.color = pct90 > 20 ? 'var(--red)' : pct90 > 10 ? 'var(--orange)' : 'var(--green)';
+    const thr = document.getElementById('pct90-threshold');
+    thr.textContent = pct90 > 20 ? 'Above 20% — Critical' : pct90 > 10 ? 'Above 10% — Needs Attention' : 'Below 10% — Acceptable';
+    thr.style.background = pct90 > 20 ? '#ffebee' : pct90 > 10 ? '#fff3e0' : '#e8f5e9';
+    thr.style.color = pct90 > 20 ? 'var(--red)' : pct90 > 10 ? 'var(--orange)' : 'var(--green)';
+
+    // Better metrics
+    document.getElementById('dso-val').textContent = fmtDays(dso);
+    document.getElementById('dso-val').style.color = dso > 60 ? 'var(--red)' : dso > 45 ? 'var(--orange)' : 'var(--blue)';
+    document.getElementById('abs90-val').textContent = fmt$(over90);
+    document.getElementById('wri-val').textContent = wri.toFixed(2);
+
+    // Simulator
+    buildSimulator(b, total, over90, pct90);
+
+    // Slow pay
+    updateSlowPay(total, over90, pct90, ms);
+  }
+
+  // ─── Simulator ──────────────────────────────────────────────────────────────
+  const bucketLabels = ['Current (0–30d)', '31–60 days', '61–90 days', '91–120 days', '120+ days'];
+
+  function buildSimulator(b, total, over90, pct90) {
+    const tbody = document.getElementById('sim-tbody');
+    tbody.innerHTML = '';
+
+    let worstPerverse = null;
+    let worstDelta = 0;
+
+    // Check each bucket
+    for (let i = 0; i < 5; i++) {
+      const amount = b[i];
+      const collected = amount * 0.5;
+      if (collected === 0) continue;
+
+      const newTotal = total - collected;
+      // If this is an over-90 bucket, collecting reduces over90 too
+      const newOver90 = (i >= 3) ? over90 - collected : over90;
+      const newPct = newTotal > 0 ? (newOver90 / newTotal) * 100 : 0;
+      const delta = newPct - pct90;
+
+      const tr = document.createElement('tr');
+
+      let deltaHtml, verdictHtml;
+      if (Math.abs(delta) < 0.05) {
+        deltaHtml = `<span class="delta neutral">≈ no change</span>`;
+        verdictHtml = `<span class="verdict na">N/A</span>`;
+      } else if (delta > 0) {
+        // Collecting made % WORSE — perverse incentive
+        deltaHtml = `<span class="delta worse">▲ +${delta.toFixed(1)}%</span>`;
+        verdictHtml = `<span class="verdict perverse">Perverse — collecting hurts KPI</span>`;
+        if (delta > worstDelta) { worstDelta = delta; worstPerverse = i; }
+      } else {
+        deltaHtml = `<span class="delta better">▼ ${delta.toFixed(1)}%</span>`;
+        verdictHtml = `<span class="verdict aligned">Aligned — collecting helps KPI</span>`;
+      }
+
+      tr.innerHTML = `
+        <td style="font-weight:600">${bucketLabels[i]}</td>
+        <td style="font-family:'Courier New',monospace">${fmt$(amount)}</td>
+        <td>
+          <button class="collect-btn ${amount > 0 ? 'active' : 'inactive'}"
+            onclick="simulateCollect(${i})">
+            Collect ${fmt$(collected)}
+          </button>
+        </td>
+        <td style="font-family:'Courier New',monospace;font-weight:600">${fmtPct(newPct)}</td>
+        <td>${deltaHtml}</td>
+        <td>${verdictHtml}</td>
+      `;
+      tbody.appendChild(tr);
+    }
+
+    // Incentive summary box
+    const box = document.getElementById('incentive-summary');
+    const title = document.getElementById('incentive-title');
+    const detail = document.getElementById('incentive-detail');
+
+    if (worstPerverse !== null) {
+      box.style.display = 'block';
+      const bucketName = bucketLabels[worstPerverse];
+      const collected = b[worstPerverse] * 0.5;
+      title.textContent = `Proven: Collecting ${fmt$(collected)} from ${bucketName} makes your KPI WORSE by ${worstDelta.toFixed(1)} percentage points`;
+      detail.textContent = `Your collector has a direct, measurable incentive to NOT collect the ${bucketName} balance. If they leave it uncollected, their % over 90 looks better. The larger that balance relative to 90+ AR, the stronger the incentive to ignore it.`;
+    } else {
+      box.style.display = 'none';
+    }
+  }
+
+  function simulateCollect(bucketIdx) {
+    const val = bucket(bucketIdx);
+    const half = val * 0.5;
+    document.getElementById('b' + bucketIdx).value = Math.round(val - half);
+    recalc();
+  }
+
+  // ─── Slow Pay Clients ────────────────────────────────────────────────────────
+  function addClient() {
+    const id = ++clientId;
+    clients.push({ id, name: '', amount: 0 });
+    renderClients();
+  }
+
+  function removeClient(id) {
+    const idx = clients.findIndex(c => c.id === id);
+    if (idx !== -1) clients.splice(idx, 1);
+    renderClients();
+    recalc();
+  }
+
+  function renderClients() {
+    const list = document.getElementById('client-list');
+    list.innerHTML = '';
+    if (clients.length === 0) {
+      list.innerHTML = '<p style="font-size:0.85em;color:var(--gray);padding:8px 0;">No slow-pay clients added yet. Click "+ Add Slow-Pay Client" to add one.</p>';
+      return;
+    }
+    clients.forEach(c => {
+      const row = document.createElement('div');
+      row.className = 'client-row';
+      row.innerHTML = `
+        <input class="cname" type="text" placeholder="Client name" value="${c.name}"
+          oninput="updateClient(${c.id},'name',this.value)">
+        <input class="camount" type="number" placeholder="AR in 90+ bucket" value="${c.amount || ''}" min="0" step="10000"
+          oninput="updateClient(${c.id},'amount',+this.value)">
+        <button class="remove-btn" onclick="removeClient(${c.id})">Remove</button>
+      `;
+      list.appendChild(row);
+    });
+  }
+
+  function updateClient(id, field, value) {
+    const c = clients.find(c => c.id === id);
+    if (c) { c[field] = value; recalc(); }
+  }
+
+  function updateSlowPay(totalAR, over90, pct90, ms) {
+    const slowPayTotal = clients.reduce((s, c) => s + (c.amount || 0), 0);
+    const adjTotal = Math.max(0, totalAR - slowPayTotal);
+    const adjOver90 = Math.max(0, over90 - slowPayTotal);
+    const adjPct = adjTotal > 0 ? (adjOver90 / adjTotal) * 100 : 0;
+    const adjDso = (adjTotal / ms) * 30;
+    const rawDso = (totalAR / ms) * 30;
+
+    document.getElementById('cmp-total-raw').textContent = fmt$(totalAR);
+    document.getElementById('cmp-90-raw').textContent = fmt$(over90);
+    document.getElementById('cmp-pct-raw').textContent = fmtPct(pct90);
+    document.getElementById('cmp-dso-raw').textContent = fmtDays(rawDso);
+
+    document.getElementById('cmp-total-adj').textContent = fmt$(adjTotal);
+    document.getElementById('cmp-90-adj').textContent = fmt$(adjOver90);
+    document.getElementById('cmp-pct-adj').textContent = fmtPct(adjPct);
+    document.getElementById('cmp-dso-adj').textContent = fmtDays(adjDso);
+  }
+
+  // ─── Init ────────────────────────────────────────────────────────────────────
+  renderClients();
+  recalc();
+</script>
+</body>
+</html>
