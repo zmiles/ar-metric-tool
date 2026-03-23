@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "visuai",
+      "runtimeExecutable": "C:\\Users\\zacar\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "runtimeArgs": ["-m", "http.server", "3333", "--directory", "C:\\Users\\zacar\\Program"],
+      "port": 3333
+    }
+  ]
+}
